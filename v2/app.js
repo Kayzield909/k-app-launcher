@@ -995,10 +995,10 @@ function openStock(ticker) {
         if (g && g.exempt) return `Gate closed, but a correction step is on: quality ${r.quality}/40 can be bought from the correction list`;
         return r.ma200 && r.price < r.ma200 ? (q ? `Below its 200-day average: quality ${r.quality}/40 passes and the trend gate is open` : `Below its 200-day average: quality ${r.quality}/40 is under 25, so don't buy this dip`) : (q ? "Gate open, quality passes" : `Quality ${r.quality}/40 is under 25: don't buy dips`); })()]])));
     sh.append(...gateSection(r.ticker, r));
-    sh.append(...section("Quality", kv([
+    sh.append(...(BALANCE_KINDS.includes(r.kind) ? finQuality(r) : section("Quality", kv([
       ["ROIC", r.roic == null ? null : num(r.roic) + "%"], ["FCF margin", r.fcf_margin == null ? null : num(r.fcf_margin) + "%"],
       ["Debt ÷ FCF", r.debt_fcf == null ? "n/a" : num(r.debt_fcf) + " yrs"], ["Piotroski", r.piotroski == null ? null : r.piotroski + "/9"],
-      ["Gross margin", r.gross_margin == null ? null : num(r.gross_margin) + "%"], ["Need", r.need]])));
+      ["Gross margin", r.gross_margin == null ? null : num(r.gross_margin) + "%"], ["Need", r.need]].concat(r.kind === "fee" ? [["Type", "Fee-based financial: real free cash flow, scored like any company (no Altman Z)"]] : [])))));
     sh.append(...growthSection("watchlist", r.ticker), ...researchSection("watchlist", r.ticker));
     if (w) sh.append(...section("Swing setup", kv([
       ["Verdict", swingLabel(w.swing)], ["Setup", setupLabel(w.setup)], ["Trend", w.trend],
@@ -1036,7 +1036,7 @@ function openHolding(r) {
         kpi("Sticker", q.sticker == null ? "n/a" : money(q.sticker, "USD"), "buy below " + (q.mos == null ? "n/a" : money(q.mos, "USD"))),
         kpi("PEG", q.peg == null ? "n/a" : `${num(q.peg, 2)} · ${q.pe_signal}`)),
       h("div", { class: "note" }, q.why + ". " + (q.sticker_basis ? "Sticker: " + q.sticker_basis + "." : "")),
-      q.kind === "bank" ? h("div", { class: "note" }, "Bank, insurer, REIT or utility: quality is scored on return on equity, because debt and property or grid spending make free cash flow, debt ÷ FCF and Altman Z misleading for these.") : null,
+      BALANCE_KINDS.includes(q.kind) ? h("div", { class: "note" }, `${FIN_LABEL[q.kind] || "Bank, insurer, REIT or utility"}: scored the Rule #1 way for banks, on return on equity (10%+ and not dropping), 3-year earnings growth and the earnings trend${q.q_parts ? ` (${q.q_parts.roe} + ${q.q_parts.eps_growth} + ${q.q_parts.trend})` : ""}. Free cash flow, debt ÷ FCF, Piotroski and Altman Z don't apply: debt is the raw material.`) : q.kind === "fee" ? h("div", { class: "note" }, "Fee-based financial: real free cash flow, so it's scored like any company, minus the Altman Z test.") : null,
       h("div", { class: "note" }, "Scored with the same Rule 1 maths as the watchlist, from this week's stockanalysis data. One-off profits can flatten the picture; without a 5-year P/E history the sticker uses a P/E cap of 20."))));
     const flags = (r.flags || "").split("; ").filter(Boolean);
     sh.append(...section("Red flags", h("div", { class: "card" },
@@ -1049,6 +1049,18 @@ function openHolding(r) {
     sh.append(h("a", { class: "btn", href: `https://stockanalysis.com/stocks/${r.ticker.toLowerCase()}/statistics/`, target: "_blank", rel: "noopener" }, "Open statistics ↗"));
   });
 }
+// ---------- financials (V2.5b): banks, insurers and lenders scored on ROE ----------
+const BALANCE_KINDS = ["bank", "insurer", "lender"];
+const FIN_LABEL = { bank: "Bank", insurer: "Insurer", lender: "Lender", fee: "Fee-based financial" };
+function finQuality(r) {
+  const qp = r.q_parts || {};
+  return section("Quality", h("div", { class: "card" },
+    kv([["Type", FIN_LABEL[r.kind]], ["Return on equity", r.roe == null ? null : `${num(r.roe)}% · ${qp.roe ?? "?"}/25`],
+      ["3-year EPS growth", r.eps_g3y == null ? null : `${num(r.eps_g3y)}% a year · ${qp.eps_growth ?? "?"}/10`],
+      ["Earnings trend", `${r.fwd_pe != null && r.pe != null && r.fwd_pe < r.pe ? "forward above trailing" : "not rising"} · ${qp.trend ?? "?"}/5`], ["Need", r.need]]),
+    h("div", { class: "note" }, "Rule #1 for banks: use return on equity, 10% and not dropping, instead of ROIC. Debt is the raw material here (deposits, premiums, borrowed capital), so free cash flow, debt ÷ FCF, Piotroski and Altman Z aren't scored. The reported ROE is statutory: one-off investment swings and deal amortisation can push it below a company's own operating figure.")));
+}
+
 // ---------- trend gate and pullback gauge (V2.5a) ----------
 function gateOf(t) { const g = state.data && state.data.gate; return g && g.stocks ? g.stocks[t] || null : null; }
 function gateChip(t) {
