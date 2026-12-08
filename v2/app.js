@@ -6,29 +6,8 @@
 const APP_VERSION = "v2";   // V2 beta; V1 lives one folder up
 const REPO = "Kayzield909/aatrox-capital";
 const API = `https://api.github.com/repos/${REPO}`;
-const FILES = {
-  scores: "output/watchlist_scores.json",
-  setups: "output/swing_setups.json",
-  holdings: "output/holdings_scan_dash.json",
-  log: "SIGNAL_LOG.md",
-  sync: "data/t212_sync.md",
-  sparks: "output/sparklines.json",
-  alerts: "output/alerts.json",
-  mood: "output/mood.json",
-  notes: "output/mood_notes.json",
-  logos: "output/logos.json",
-  cleanup: "output/pie_cleanup.json",
-  reviews: "output/review_scores.json",
-  unitecon: "output/unit_economics.json",
-  research: "output/research.json",
-  trims: "output/trim_plans.json",
-  trimtest: "output/trim_test.json",
-  levels: "output/market_levels.json",
-  journal: "output/journal.json",
-  proof: "output/proof.json",
-  gate: "output/gate.json",
-  diptest: "output/dip_test.json"
-};
+// Which files the app reads, and each one's default: app/v2/fields.js (MANIFEST), shared with the engine.
+const FILES = Object.fromEntries(Object.entries(MANIFEST.files).map(([k, f]) => [k, f.path]));
 const LINKS = {
   sync: "https://github.com/Kayzield909/aatrox-capital/actions/workflows/t212-sync.yml",
   dashboard: "https://claude.ai/artifact/TcP9PAnqqYBuxmdXHWeQTT",
@@ -133,30 +112,11 @@ async function loadAll(token) {
   const out = {};
   await Promise.all(Object.entries(FILES).map(async ([k, p]) => {
     try { out[k] = await gh(p, token); }
-    catch (e) { if (e.auth || k === "scores") throw e; out[k] = null; }
+    catch (e) { if (e.auth || MANIFEST.files[k].required) throw e; out[k] = null; }
   }));
-  return {
-    scores: JSON.parse(out.scores),
-    setups: out.setups ? JSON.parse(out.setups) : [],
-    holdings: out.holdings ? JSON.parse(out.holdings) : [],
-    log: out.log || "", sync: out.sync || "",
-    sparks: out.sparks ? JSON.parse(out.sparks) : {},
-    alerts: out.alerts ? JSON.parse(out.alerts) : [],
-    mood: out.mood ? JSON.parse(out.mood) : null,
-    notes: out.notes ? JSON.parse(out.notes) : null,
-    logos: out.logos ? JSON.parse(out.logos) : {},
-    cleanup: out.cleanup ? JSON.parse(out.cleanup) : { pies: [] },
-    reviews: out.reviews ? JSON.parse(out.reviews) : { scores: {} },
-    unitecon: out.unitecon ? JSON.parse(out.unitecon) : {},
-    research: out.research ? JSON.parse(out.research) : { entries: [] },
-    trims: out.trims ? JSON.parse(out.trims) : { plans: {} },
-    journal: out.journal ? JSON.parse(out.journal) : null,
-    proof: out.proof ? JSON.parse(out.proof) : null,
-    trimtest: out.trimtest ? JSON.parse(out.trimtest) : null,
-    levels: out.levels ? JSON.parse(out.levels) : null,
-    gate: out.gate ? JSON.parse(out.gate) : null,
-    diptest: out.diptest ? JSON.parse(out.diptest) : null
-  };
+  // a required file is always there by now; any other file that is missing or empty gets its default
+  return Object.fromEntries(Object.entries(MANIFEST.files).map(([k, f]) => [k,
+    f.required || out[k] ? (f.text ? out[k] : JSON.parse(out[k])) : JSON.parse(JSON.stringify(f.default))]));
 }
 async function refresh(manual) {
   if (state.loading || !state.token) return;
