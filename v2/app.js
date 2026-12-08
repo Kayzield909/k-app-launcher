@@ -288,6 +288,9 @@ function viewSignals(v, d) {
     ...Object.values(ix).map(x => h("div", { class: "hab" }, h("span", null, x.name),
       h("b", { class: x.drawdown_pct <= -10 ? "down" : "faint" }, `${x.drawdown_pct}% from high`),
       h("small", null, x.levels.map(l => `${l.pct}% at ${Math.round(l.level).toLocaleString("en-GB")}` + (x.close <= l.level ? " ✓" : "")).join(" · ")))),
+    (() => { const gs = (d.gate && d.gate.stocks) || {}, soft = Object.entries(gs).filter(([, g]) => g.soft || g.exempt).map(([t, g]) => t + (g.exempt ? " (exempt now)" : ""));
+      return soft.length ? h("div", { class: "hab" }, h("span", null, "Gate soft-closed, quality 35+"), h("b", { class: "faint" }, String(soft.length)),
+        h("small", null, soft.join(" · ") + (d.gate.correction.exempt_active ? "" : " · buyable from the correction list once the S&P step at −10% is hit"))) : null; })(),
     h("div", { class: "note" }, "You get an alert with the buy list at each step. Quality 35+ first, and from −10% those can be bought even with the trend gate closed; nothing under 25.")));
   const due = Object.values((d.trims && d.trims.plans) || {}).filter(r => r.plan && (r.plan.stage_now === 1 || r.plan.stage_now === 2 || r.plan.stop_hit));
   if (due.length) v.append(h("div", { class: "card trimdue" }, h("div", { class: "sub" }, "Trims due"),
@@ -991,6 +994,7 @@ function openStock(ticker) {
       ["50-day vs 200-day", r.ma50 && r.ma200 ? (r.ma50 > r.ma200 ? "Above (uptrend)" : "Below (downtrend)") : null],
       ["RSI (14-day)", rsiTxt],
       ["Dip rule", (() => { const g = gateOf(r.ticker); const q = r.quality >= 25;
+        if (g && g.soft) return `Gate soft-closed: don't buy yet; buyable from the correction list once the S&P is 10% off its high`;
         if (g && g.gate_open === false && !g.exempt) return `Trend gate closed: don't buy${q ? "" : ", and quality " + r.quality + "/40 is under 25"}`;
         if (g && g.exempt) return `Gate closed, but a correction step is on: quality ${r.quality}/40 can be bought from the correction list`;
         return r.ma200 && r.price < r.ma200 ? (q ? `Below its 200-day average: quality ${r.quality}/40 passes and the trend gate is open` : `Below its 200-day average: quality ${r.quality}/40 is under 25, so don't buy this dip`) : (q ? "Gate open, quality passes" : `Quality ${r.quality}/40 is under 25: don't buy dips`); })()]])));
@@ -1066,7 +1070,7 @@ function gateOf(t) { const g = state.data && state.data.gate; return g && g.stoc
 function gateChip(t) {
   const g = gateOf(t);
   if (!g || g.gate_open !== false) return null;
-  return h("span", { class: "pill " + (g.exempt ? "g-watch" : "g-sell") }, g.exempt ? "Gate closed · exempt" : "Gate closed");
+  return h("span", { class: "pill " + (g.exempt ? "g-watch" : g.soft ? "g-soft" : "g-sell") }, g.exempt ? "Gate closed · exempt" : g.soft ? "Gate soft-closed" : "Gate closed");
 }
 function gaugeBar(g) {
   const p = g.parts || {}, w = (g.gate_open ? [40 * (p.depth || 0), 40 * (p.exhaust || 0), 20 * (p.trigger ? 1 : 0)] : [0, 0, 0]);
@@ -1079,11 +1083,14 @@ function gateSection(t, r) {
   if (g.gate_open == null) return section("Trend gate", h("div", { class: "card" }, h("div", { class: "sub" }, "Not enough price history: " + g.why + "."),
     h("div", { class: "note" }, "New listings have no 200-day average. Buying one is a thesis call, not a dip buy.")));
   const ccy = r && r.ccy, p = g.parts || {};
-  const head = g.gate_open ? h("span", { class: "pill g-buy" }, "Gate open") : g.exempt ? h("span", { class: "pill g-watch" }, "Gate closed · correction exemption") : h("span", { class: "pill g-sell" }, "Gate closed");
+  const C = G.correction || {};
+  const head = g.gate_open ? h("span", { class: "pill g-buy" }, "Gate open") : g.exempt ? h("span", { class: "pill g-watch" }, "Gate closed · correction exemption")
+    : g.soft ? h("span", { class: "pill g-soft" }, "Gate soft-closed") : h("span", { class: "pill g-sell" }, "Gate closed");
   const card = h("div", { class: "card" },
     h("div", { class: "sh-q" }, head, h("span", { class: "sub" }, g.gate_since ? `since ${dLong(g.gate_since)}` : "")),
     h("div", { class: "mnote" }, g.gate_open ? "50-day average is above a rising 200-day, so own-pick and dip buys are allowed (quality 25+ still applies)."
       : g.exempt ? `${g.why}. The S&P is in a correction step, so quality 35+ can still be bought from the correction plan's list.`
+      : g.soft ? `${g.why}. Soft close: quality ${r ? r.quality + "/40" : "35+"} clears the correction plan's 35 bar, so if the S&P falls 10% from its high${C.spx_step ? ` (to ${Math.round(C.spx_step).toLocaleString("en-GB")}, now ${Math.round(C.spx_close).toLocaleString("en-GB")}, ${C.spx_drawdown_pct}%)` : ""}, it can be bought from the correction list with the gate still closed. Until then, no own-pick buys.`
       : `${g.why}. No own-pick buys and no dip-buy alerts until it reopens; you'll get an alert when it does.`),
     kv([["50-day average", ccy ? money(g.ma50, ccy) : num(g.ma50, 2)], ["200-day average", `${ccy ? money(g.ma200, ccy) : num(g.ma200, 2)} · ${g.ma200_rising ? "rising" : "falling"}`],
       ["Prices", g.source === "daily closes" ? "daily closes" : "weekly history plus today's Trading 212 price"]]));

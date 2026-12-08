@@ -355,3 +355,6 @@ textarea.code { width: 100%; margin-top: 6px; padding: 10px; border-radius: 10px
 .glegend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: .74rem; color: var(--muted); }
 .glegend span { display: inline-flex; align-items: center; gap: 6px; }
 .glegend i { width: 9px; height: 9px; border-radius: 2px; }
+
+/* V2.5c: soft-closed gate (quality 35+, waiting for the S&P -10% correction step) */
+.pill.g-soft { background: transparent; color: var(--gold); border: 1px dashed var(--gold); }
