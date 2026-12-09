@@ -65,10 +65,15 @@ const GROUP = {
   "TRIM REVIEW": "trim", "OVERPRICED": "trim", "SELL WARNING": "sell", "AVOID": "sell"
 };
 const COL = { buy: "#5fbf7a", watch: "#e9e2da", hold: "#8c7f77", trim: "#e4b550", sell: "#e5604a" };
-const GROUP_LABEL = { buy: "Buy window", watch: "Watch", hold: "Hold / wait", trim: "Trim / overpriced", sell: "Sell / avoid" };
+const GROUP_LABEL = { buy: "Deep discount", watch: "Below sticker", hold: "Neutral", trim: "Above sticker", sell: "Red flags" };
 const GROUP_ORDER = ["buy", "watch", "hold", "trim", "sell"];
-const SIG_LABEL = s => ({ "BUY WINDOW": "Buy window", "WATCH": "Watch", "HOLD": "Hold", "WAIT": "Wait", "TRIM REVIEW": "Trim review",
-  "OVERPRICED": "Overpriced", "SELL WARNING": "Sell warning", "AVOID": "Avoid" }[s] || s);
+// the scorecard signal is a Price level, not an instruction: only the Action uses verbs (V3.1)
+const SIG_LABEL = s => ({ "BUY WINDOW": "Deep discount", "WATCH": "Below sticker", "HOLD": "Neutral", "WAIT": "Neutral", "TRIM REVIEW": "Above sticker",
+  "OVERPRICED": "Above sticker", "SELL WARNING": "Red flags", "AVOID": "Red flags" }[s] || s);
+const ACT_ORDER = ["sell", "trim", "add", "hold"];
+const ACT_LABEL = { sell: "Sell / avoid", trim: "Trim", add: "Add / buy", hold: "Hold / wait" };
+const ACT_BAR = { sell: "sell", trim: "trim", add: "buy", hold: "hold" };
+const kindOf = r => { const a = actionOf(r.ticker); return a ? a.kind : ({ buy: "hold", watch: "hold", hold: "hold", trim: "trim", sell: "sell" })[GROUP[r.signal]] || "hold"; };
 const pill = (signal) => h("span", { class: "pill g-" + (GROUP[signal] || "hold") }, SIG_LABEL(signal));
 const SCAN_GROUP = { "SELL WARNING": "sell", "ONE FLAG": "trim", "CLEAR": "buy", "NO DATA": "hold", "WATCHLIST": "watch" };
 const SCAN_LABEL = { "SELL WARNING": "Sell warning", "ONE FLAG": "One flag", "CLEAR": "Clear", "NO DATA": "No data", "WATCHLIST": "On watchlist" };
@@ -77,7 +82,7 @@ const SCAN_LABEL = { "SELL WARNING": "Sell warning", "ONE FLAG": "One flag", "CL
 const state = {
   token: store.get("aatrox-token"),
   data: null, fetchedAt: null, loading: false,
-  tab: "signals", sigGroup: null, theme: "all", holdFilter: "flagged", holdQuery: "", pie: null
+  tab: "signals", sigGroup: null, showHold: false, theme: "all", holdFilter: "flagged", holdQuery: "", pie: null
 };
 try {
   const c = JSON.parse(store.get("aatrox-data") || "null");
@@ -230,12 +235,13 @@ function viewSignals(v, d) {
   const rows = d.scores;
   const inTheme = r => state.theme === "all" || (state.theme === "held" ? r.held : r.theme === state.theme || r.also_theme === state.theme);
   const themed = rows.filter(inTheme);
-  const counts = h("div", { class: "counts" });
-  for (const g of GROUP_ORDER) {
-    const n = themed.filter(r => GROUP[r.signal] === g).length;
+  // grouped by Action (V3.1): what needs you first, Hold / wait folded away
+  const counts = h("div", { class: "counts four" });
+  for (const g of ACT_ORDER) {
+    const n = themed.filter(r => kindOf(r) === g).length;
     counts.append(h("button", { class: "count", "aria-pressed": String(state.sigGroup === g),
       onclick: () => { state.sigGroup = state.sigGroup === g ? null : g; render(false); } },
-      h("div", { class: "bar bg-" + g }), h("b", null, n), h("span", null, GROUP_LABEL[g])));
+      h("div", { class: "bar bg-" + ACT_BAR[g] }), h("b", null, n), h("span", null, ACT_LABEL[g])));
   }
   const chips = h("div", { class: "chips" });
   for (const [k, label] of [["all", "All"], ["held", "Holdings"], ["Compulsory products", "Compulsory"], ["AI supply chain", "AI supply chain"], ["Both sides win", "Both sides win"], ["Fallen growth", "Fallen growth"]])
@@ -259,40 +265,46 @@ function viewSignals(v, d) {
       h("span", { class: "pill g-" + VB[r.valuation] }, r.valuation)))));
   v.append(counts, chips);
 
-  const list = themed.filter(r => !state.sigGroup || GROUP[r.signal] === state.sigGroup)
-    .sort((a, b) => GROUP_ORDER.indexOf(GROUP[a.signal]) - GROUP_ORDER.indexOf(GROUP[b.signal]) || b.score - a.score);
+  const list = themed.filter(r => !state.sigGroup || kindOf(r) === state.sigGroup)
+    .sort((a, b) => ACT_ORDER.indexOf(kindOf(a)) - ACT_ORDER.indexOf(kindOf(b)) || b.score - a.score);
 
   v.append(h("div", { class: "h2" }, "Price vs sticker"));
   const card = h("div", { class: "card" });
   v.append(card);
   card.append(stickerChart(list.filter(r => r.price_to_sticker != null), card));
   card.append(h("div", { class: "legend" },
-    h("span", null, h("i", { class: "bg-buy" }), "≤ 0.5 buy window"), h("span", null, h("i", { class: "bg-watch" }), "≤ 1.0 watch"),
-    h("span", null, h("i", { class: "bg-trim" }), "> 1.3 trim")));
+    h("span", null, h("i", { class: "bg-buy" }), "≤ 0.5 buy line"), h("span", null, h("i", { class: "bg-watch" }), "≤ 1.0 below sticker"),
+    h("span", null, h("i", { class: "bg-trim" }), "> 1.3 above sticker")));
   const missing = list.filter(r => r.price_to_sticker == null).map(r => r.ticker);
   if (missing.length) card.append(h("div", { class: "note" }, "No sticker price: " + missing.join(", ")));
 
-  v.append(h("div", { class: "h2" }, `${list.length} stocks`));
+  const act = list.filter(r => kindOf(r) !== "hold"), quiet = list.filter(r => kindOf(r) === "hold");
+  const open = state.sigGroup === "hold" || state.showHold || !act.length;
+  v.append(h("div", { class: "h2" }, act.length ? `${act.length} to act on` : "Nothing to act on"));
   const L = h("div", { class: "list" });
   if (!list.length) L.append(h("div", { class: "empty" }, "Nothing in this filter."));
-  for (const r of list) {
+  for (const r of open ? list : act) {
+    if (r === quiet[0] && act.length) L.append(h("div", { class: "h2" }, `Hold / wait · ${quiet.length}`));
     const sp = (d.sparks || {})[r.ticker];
     L.append(h("button", { class: "row", onclick: () => openStock(r.ticker) },
       h("div", { class: "l1 tl" }, logo(r.ticker),
-        h("div", { class: "who" }, h("div", null, h("span", { class: "tk" }, r.ticker), r.held ? h("span", { class: "held" }, "HELD") : null),
+        h("div", { class: "who" }, h("div", null, h("span", { class: "tk" }, r.ticker), r.held ? h("span", { class: "held" }, "HELD") : null, newsFlag(r.ticker)),
           h("div", { class: "nm" }, r.name)),
         sp ? Sparkline(sp.closes) : null,
         h("div", { class: "px" }, h("b", null, money(r.price, r.ccy)),
           sp ? h("span", { class: sp.chg1d_pct >= 0 ? "up" : "down" }, pct(sp.chg1d_pct, 2)) : null)),
       h("div", { class: "l2" },
-        pill(r.signal), gateChip(r.ticker),
-        h("span", null, "P/sticker ", h("b", null, r.price_to_sticker == null ? "n/a" : num(r.price_to_sticker, 2) + "×")),
+        actionOf(r.ticker) ? actChip(r.ticker) : pill(r.signal), gateChip(r.ticker),
+        actionOf(r.ticker) ? priceLine(r.ticker) : h("span", null, "P/sticker ", h("b", null, r.price_to_sticker == null ? "n/a" : num(r.price_to_sticker, 2) + "×")),
         r.peg != null ? h("span", null, "PEG ", h("b", null, num(r.peg, 2))) : null,
         r.vs_cost_pct != null ? h("span", { class: r.vs_cost_pct >= 0 ? "up" : "down" }, pct(r.vs_cost_pct) + " vs cost") : null,
         h("span", { class: "score" }, r.score, h("i", { style: { "--w": r.score + "%" } }))),
-      r.warnings ? h("div", { class: "flags" }, r.warnings) : null,
+      actionOf(r.ticker) ? h("div", { class: "why" }, actionOf(r.ticker).reason) : null,
+      r.warnings && kindOf(r) !== "sell" ? h("div", { class: "flags" }, r.warnings) : null,
       (() => { const mc = moodChips(r.ticker); return mc.length ? h("div", { class: "mchips" }, ...mc) : null; })()));
   }
+  if (quiet.length && act.length && state.sigGroup !== "hold") L.append(h("button", { class: "btn ghost fold", type: "button", "aria-expanded": String(open),
+    onclick: () => { state.showHold = !state.showHold; render(false); } }, open ? "Fold Hold / wait away" : `Show Hold / wait · ${quiet.length}`));
   v.append(L);
 }
 
@@ -344,7 +356,7 @@ function viewSwing(v, d) {
   const L = h("div", { class: "list" });
   for (const r of rows.slice().sort((a, b) => SETUP_ORDER.indexOf(a.setup) - SETUP_ORDER.indexOf(b.setup) || (a.dist_support_pct ?? 999) - (b.dist_support_pct ?? 999))) {
     L.append(h("button", { class: "row", onclick: () => openStock(r.ticker) },
-      h("div", { class: "l1" }, logo(r.ticker), h("span", { class: "tk" }, r.ticker), h("span", { class: "nm" }, r.name),
+      h("div", { class: "l1" }, logo(r.ticker), h("span", { class: "tk" }, r.ticker), newsFlag(r.ticker), h("span", { class: "nm" }, r.name),
         h("span", { class: "pill " + (r.swing === "ENTER" ? "g-buy" : r.swing === "READY" ? "g-watch" : "g-hold") }, swingLabel(r.swing))),
       h("div", { class: "l2" }, h("span", null, h("b", null, setupLabel(r.setup))),
         r.support != null ? h("span", null, "support ", h("b", null, money(r.support, r.ccy)), r.support_touches ? ` ×${r.support_touches}` : "") : null,
@@ -427,7 +439,7 @@ function viewHoldings(v, d) {
       L.append(h("button", { class: "row", onclick: () => r.scan === "WATCHLIST" ? openStock(r.ticker) : openHolding(r) },
         h("div", { class: "l1" }, logo(r.ticker), h("span", { class: "tk" }, r.ticker), h("span", { class: "nm" }, r.name || ""),
           h("span", { class: "pill g-" + SCAN_GROUP[r.scan] }, SCAN_LABEL[r.scan])),
-        h("div", { class: "l2" }, gateChip(r.ticker), r.sector ? h("span", null, r.sector) : null, r.first_buy ? h("span", null, "since " + dShort(r.first_buy) + " " + r.first_buy.slice(0, 4)) : null,
+        h("div", { class: "l2" }, actChip(r.ticker), gateChip(r.ticker), r.sector ? h("span", null, r.sector) : null, r.first_buy ? h("span", null, "since " + dShort(r.first_buy) + " " + r.first_buy.slice(0, 4)) : null,
           r.vs_cost_pct != null ? h("span", { class: r.vs_cost_pct >= 0 ? "up" : "down" }, pct(r.vs_cost_pct) + " vs cost") : r.cost_note ? h("span", null, "spin-off, no cost") : null,
           r.scan === "WATCHLIST" ? h("span", null, r.checks.replace("full scorer: ", "")) : null,
           (() => { const q = (d.reviews && d.reviews.scores || {})[r.ticker]; return q && !q.error && r.scan !== "WATCHLIST" ? h("span", { class: "g-" + (GROUP[q.signal] || "hold") }, "Scorecard: " + SIG_LABEL(q.signal)) : null; })(),
@@ -617,8 +629,8 @@ function viewProof(v, d) {
       pc ? h("div", { class: "note" }, `Pie sells, for comparison: ${pc.n} closed, ${pc.win_rate}% winners, median ${sgn(pc.median_ret)}, held a median ${pc.median_days} days. That's mostly the Ark pie.`) : null));
     v.append(h("div", { class: "h2" }, "Entry habits: 12 months after you bought"));
     const hc = h("div", { class: "card" }, h("div", { class: "sub" }, `${j.habit_n} of your own buys had the price history to grade. You followed the swing rule on ${j.rule_followed_pct}% of them.`));
-    const label = { gate: "Trend gate (a rule since 25 Nov 2026)", rule: "Swing rule", trend200: "Trend", high52: "Distance from the 52-week high", rsi: "Momentum (RSI)" };
-    for (const k of ["gate", "rule", "trend200", "high52", "rsi"]) {
+    const label = { gate: "Trend gate (a rule since 25 Nov 2026)", rule: "Swing rule", buyline: "Rule 1 buy line (logged since 10 Nov 2026)", trend200: "Trend", high52: "Distance from the 52-week high", rsi: "Momentum (RSI)" };
+    for (const k of ["gate", "rule", "buyline", "trend200", "high52", "rsi"]) {
       const bs = (j.habits[k] || []).slice().sort((a, b) => (b.median_vs_spx12 ?? -999) - (a.median_vs_spx12 ?? -999));
       if (!bs.length) continue;
       hc.append(h("div", { class: "faint", style: { "margin-top": "12px", "font-size": ".76rem", "text-transform": "uppercase", "letter-spacing": ".06em" } }, label[k]), ...bs.map(b => habitRow(b)));
@@ -681,7 +693,7 @@ function viewProof(v, d) {
     }
     const L = p.live;
     if (L) {
-      const lab = { signals: "Signal", swing: "Swing", valuation: "Valuation" };
+      const lab = { signals: "Price level", swing: "Swing", valuation: "Valuation", actions: "Action" };
       const gs = L.groups.filter(g => g.value !== "NO TRADE");
       v.append(h("div", { class: "h2" }, "Live signal record"), h("div", { class: "card" },
         h("div", { class: "sub" }, `Every signal change since ${dLong(L.since)}, priced on the day it appeared and scored against the S&P 500 as time passes.`),
@@ -905,7 +917,8 @@ function openStock(ticker) {
   const w = d.setups.find(x => x.ticker === ticker);
   openSheet(sh => {
     sh.append(h("div", { class: "sh-head" }, logo(r.ticker, true),
-      h("div", null, h("h2", null, r.ticker), h("div", { class: "nm" }, `${r.name} · ${r.theme}`)), pill(r.signal)));
+      h("div", null, h("h2", null, r.ticker), h("div", { class: "nm" }, `${r.name} · ${r.theme}`)), actionOf(r.ticker) ? actChip(r.ticker) : pill(r.signal)));
+    if (actionOf(r.ticker)) sh.append(h("div", { class: "why sh-why" }, actionOf(r.ticker).reason), h("div", { class: "sh-price" }, priceLine(r.ticker)));
     const chartHost = h("div", { class: "pc" }, h("div", { class: "skel", style: { height: "300px" } }));
     sh.append(chartHost);
     loadSeries(r.ticker).then(rows => {
@@ -926,7 +939,7 @@ function openStock(ticker) {
       h("div", { class: "note" }, `No buy alerts until: ${r.buy_hold.clear_when}. Holding is fine; adding waits.`)));
     if (r.warnings || r.alerts) sh.append(h("div", { class: "card", style: { "margin-top": "10px" } },
       r.warnings ? h("div", { class: "warn" }, "⚠ " + r.warnings) : null, r.alerts ? h("div", { class: "note" }, r.alerts) : null));
-    sh.append(...moodSection(r));
+    sh.append(...newsSection(r.ticker), ...moodSection(r));
     if (r.avg_cost != null) sh.append(...section("Your position", kv([
       ["Average cost", money(r.avg_cost, r.ccy)], ["vs cost", pct(r.vs_cost_pct)], ["Entry", r.entry_grade],
       ["Cost ÷ today's sticker", r.cost_to_sticker == null ? null : num(r.cost_to_sticker, 2) + "×"], ["First bought", dLong(r.first_buy)]])));
@@ -982,7 +995,8 @@ function openHolding(r) {
   openSheet(sh => {
     sh.append(h("div", { class: "sh-head" }, logo(r.ticker, true),
       h("div", null, h("h2", null, r.ticker), h("div", { class: "nm" }, [r.name, r.sector].filter(Boolean).join(" · "))),
-      h("span", { class: "pill g-" + SCAN_GROUP[r.scan] }, SCAN_LABEL[r.scan])));
+      actionOf(r.ticker) ? actChip(r.ticker) : h("span", { class: "pill g-" + SCAN_GROUP[r.scan] }, SCAN_LABEL[r.scan])));
+    if (actionOf(r.ticker)) sh.append(h("div", { class: "why sh-why" }, actionOf(r.ticker).reason), h("div", { class: "sh-price" }, priceLine(r.ticker)));
     // why it's in the pie cleanup, if it is
     for (const p of (state.data.cleanup && state.data.cleanup.pies) || []) {
       const c = p.rows.find(x => x.ticker === r.ticker && x.action !== "keep");
@@ -991,6 +1005,7 @@ function openHolding(r) {
         h("div", { class: "mnote", style: { "margin-top": "8px" } }, c.why),
         h("div", { class: "faint" }, `${pct(c.return_pct, 0)} since bought · ${Number(c.share_pct).toFixed(1)}% of the pie`))));
     }
+    sh.append(...newsSection(r.ticker));
     const q = state.data.reviews && state.data.reviews.scores ? state.data.reviews.scores[r.ticker] : null;
     if (q && !q.error) sh.append(...section("Would the scorecard buy it today?", h("div", { class: "card" },
       h("div", { class: "sh-q" }, pill(q.signal), h("b", null, q.verdict === "buy" ? "Yes" : "No")),
@@ -1026,6 +1041,45 @@ function finQuality(r) {
 }
 
 // ---------- trend gate and pullback gauge (V2.5a) ----------
+// One Action per stock (V3.1): the engine decides, the app only shows it
+function actionOf(t) { const a = state.data && state.data.actions; return a && a.stocks ? a.stocks[t] || null : null; }
+function actChip(t) {
+  const a = actionOf(t);
+  // Wait (a stock you don't own) is an outlined grey chip; Hold (one you do) is filled
+  return a ? h("span", { class: "act act-" + (a.action === "Wait" ? "wait" : a.kind), "data-action": a.action }, a.action.toUpperCase()) : null;
+}
+// Price level as four $ (V3.1): fill and colour both grow with the distance from fair value
+const mixHex = (a, b, t) => { const p = x => [1, 3, 5].map(i => parseInt(x.slice(i, i + 2), 16)), A = p(a), B = p(b);
+  return "rgb(" + A.map((v, i) => Math.round(v + (B[i] - v) * t)).join(",") + ")"; };
+function priceMark(t) {
+  const a = actionOf(t);
+  if (!a) return null;
+  const col = a.side === "cheap" ? mixHex(COL.hold, COL.buy, a.strength) : a.side === "dear" ? mixHex(COL.hold, COL.trim, a.strength) : COL.hold;
+  const label = a.level ? `${num(a.ratio, 2)} times sticker, ${a.level}` : "No sticker price";
+  return h("span", { class: "pmark", role: "img", "aria-label": label }, "$$$$",
+    h("span", { class: "pmark-lit", "aria-hidden": "true", style: { width: (a.strength * 100).toFixed(1) + "%", color: col } }, "$$$$"));
+}
+function priceLine(t) {
+  const a = actionOf(t);
+  if (!a) return null;
+  return h("span", { class: "pline" }, priceMark(t), a.level ? h("span", null, h("b", null, num(a.ratio, 2) + "×"), " · " + a.level) : h("span", null, "No sticker price"));
+}
+// News flag (V3.1): something is happening; it never changes the Action
+function newsFlag(t) {
+  const n = (actionOf(t) || {}).news;
+  return n ? h("span", { class: "newsflag" + (n.tone === "negative" ? " neg" : ""), title: n.why },
+    s("svg", { viewBox: "0 0 16 16", width: "11", height: "11", fill: "none", stroke: "currentColor", "stroke-width": "2", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" },
+      s("path", { d: "M9 1.5 3.5 9H8l-1 5.5L12.5 7H8z" })), "NEWS") : null;
+}
+function newsSection(t) {
+  const a = actionOf(t), n = a && a.news;
+  if (!n) return [];
+  return section("What's happening", h("div", { class: "card" },
+    n.summary ? h("div", { class: "mnote" }, n.summary) : null,
+    h("div", { class: "faint", style: { "margin-top": "6px" } }, n.why),
+    ...(n.headlines || []).map(x => h(/^https:\/\//.test(x.url || "") ? "a" : "div", { class: "nhead", href: /^https:\/\//.test(x.url || "") ? x.url : null, target: "_blank", rel: "noopener" }, x.title, h("small", null, [x.source, x.date && dShort(x.date)].filter(Boolean).join(" · ")))),
+    h("a", { class: "btn", href: `https://finance.yahoo.com/quote/${encodeURIComponent(a.yahoo || t)}/news`, target: "_blank", rel: "noopener" }, "Open on Yahoo Finance ↗")));
+}
 function gateOf(t) { const g = state.data && state.data.gate; return g && g.stocks ? g.stocks[t] || null : null; }
 function gateChip(t) {
   const g = gateOf(t);

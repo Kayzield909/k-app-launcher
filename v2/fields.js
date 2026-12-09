@@ -31,6 +31,7 @@ const MANIFEST =
     "trimtest": { "path": "output/trim_test.json", "default": null },
     "levels":   { "path": "output/market_levels.json", "default": null },
     "gate":     { "path": "output/gate.json", "default": null },
+    "actions":  { "path": "output/actions.json", "default": null },
     "diptest":  { "path": "output/dip_test.json", "default": null }
   },
   "score_keys": [

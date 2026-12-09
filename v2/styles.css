@@ -133,7 +133,21 @@ nav#tabs button[aria-selected=true] svg { stroke: var(--gold); transform: transl
 .sh-head { display: flex; align-items: flex-start; gap: 10px; }
 .sh-head h2 { margin: 0; font-size: 1.5rem; line-height: 1.1; }
 .sh-head .nm { color: var(--muted); font-size: .85rem; margin-top: 3px; }
-.sh-head .pill { margin-left: auto; margin-top: 4px; }
+.sh-head .pill, .sh-head .act { margin-left: auto; margin-top: 4px; }
+/* Action chip (V3.1): filled caps, the one verb on a row */
+.act { display: inline-flex; align-items: center; padding: 3px 8px; border-radius: 6px; font-size: .68rem; font-weight: 800; letter-spacing: .1em; color: var(--bg); white-space: nowrap; }
+.act-add { background: var(--buy); } .act-hold { background: var(--hold); } .act-wait { background: none; color: var(--hold); box-shadow: inset 0 0 0 1.5px var(--hold); } .act-trim { background: var(--trim); } .act-sell { background: var(--sell); }
+.why { margin-top: 6px; font-size: .78rem; color: var(--muted); }
+.sh-why { margin: 8px 0 4px; font-size: .86rem; }
+.pmark { position: relative; display: inline-block; font-weight: 800; letter-spacing: .06em; color: #3d3430; font-variant-numeric: tabular-nums; }
+.pmark-lit { position: absolute; left: 0; top: 0; overflow: hidden; white-space: nowrap; }
+.pline { display: inline-flex; align-items: baseline; gap: 6px; }
+.sh-price { margin: 2px 0 8px; font-size: .86rem; color: var(--muted); }
+.sh-price .pmark { font-size: 1.15rem; }
+.newsflag { display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; padding: 1px 5px; border: 1px solid var(--line); border-radius: 5px; font-size: .6rem; font-weight: 750; letter-spacing: .08em; color: var(--muted); vertical-align: 2px; }
+.newsflag.neg { color: var(--sell); border-color: #6a3a2c; }
+.nhead { display: block; margin-top: 10px; font-size: .84rem; color: var(--fg); text-decoration: none; }
+.nhead small { display: block; color: var(--faint); font-size: .72rem; margin-top: 2px; }
 .kpis { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 14px; }
 .kpi { background: var(--panel); border: 1px solid var(--line2); border-radius: 12px; padding: 10px 12px; }
 .kpi span { display: block; font-size: .7rem; color: var(--muted); }
