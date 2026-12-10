@@ -256,6 +256,9 @@ textarea.code { width: 100%; margin-top: 6px; padding: 10px; border-radius: 10px
 .row.alert .l1 { gap: 10px; }
 .row.alert .atitle { font-weight: 650; font-size: .92rem; }
 .row.alert .note { margin-top: 4px; }
+details.fyi { margin-top: 14px; }
+details.fyi > summary { color: var(--muted); font-size: .82rem; font-weight: 650; cursor: pointer; padding: 8px 2px; }
+.row.alert[data-tier="fyi"] { opacity: .85; }
 .row.alert.unread { border-color: #4a3e38; background: var(--panel2); }
 .kdot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
 

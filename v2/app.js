@@ -131,7 +131,7 @@ async function refresh(manual) {
     const files = await loadAll(state.token);
     state.data = files; state.fetchedAt = new Date().toISOString();
     const after = unreadCount();
-    if (after > before && before >= 0) playAlert(files.alerts.slice(0, after));
+    if (after > before && before >= 0) playAlert(files.alerts.filter(a => tierOf(a) === "act").slice(0, after));
     store.set("aatrox-data", JSON.stringify({ files, fetchedAt: state.fetchedAt }));
     banner(null);
     render(false);
@@ -703,6 +703,32 @@ function viewProof(v, d) {
         h("div", { class: "note" }, "This is the test that counts: no hindsight, real signals as they fired. It fills in over the next year.")));
     }
   }
+  const A = p.alerts_live;
+  if (A) {
+    // alert scorecard (V3.2): each alert kind, scored in its direction against the S&P 500
+    const RULE = { action: "Action", trim: "Trim", holding_flag: "Holding sell warning", plan: "Trade plan", market_level: "Correction step",
+      news: "Big news", support_broken: "Below support", cross_10m: "10-month average", earnings: "Earnings", results: "Results",
+      catalyst: "Catalyst", trade: "Trade war", market: "Market mood", growth: "Growth test", research: "Research claim", signal: "Old signal change",
+      buy_zone: "Buy zone (retired)", swing: "Swing (retired)", fear_buy: "Fear at a buy level (retired)", gate_open: "Gate reopened (retired)",
+      attention: "Reddit attention (retired)", euphoria: "Euphoria (retired)" };
+    const dir = g => g.direction || "info";
+    const gs = A.groups.slice().sort((a, b) => (a.tier === b.tier ? b.n - a.n : a.tier === "act" ? -1 : 1));
+    const row = g => {
+      const m = g.m3.n ? g.m3 : g.m1;
+      const hz = g.m3.n ? "3m" : "1m";
+      return h("div", { class: "hab" }, h("span", null, `${RULE[g.rule] || g.rule} · ${dir(g)} · ${g.tier === "act" ? "Act" : "FYI"}`),
+        h("b", { class: m.n ? (m.right_pct == null ? "faint" : m.right_pct >= 50 ? "up" : "down") : "faint" },
+          m.n ? (m.right_pct == null ? sgn(m.median_vs_spx) + " · " + hz : `${m.right_pct}% right · ${hz}`) : `${g.n} waiting`),
+        h("small", null, m.n ? `${g.n} alerts · median ${sgn(m.median_vs_spx)} vs S&P at ${hz}` + (g.waiting_1m ? ` · ${g.waiting_1m} waiting` : "") : `${g.n} alerts; first 1-month results about a month after each`));
+    };
+    v.append(h("div", { class: "h2" }, "Alert scorecard"), h("div", { class: "card", id: "proof-alerts" },
+      h("div", { class: "sub" }, `${A.alerts} alerts since ${dLong(A.since)}, priced on the day and scored against the S&P 500. Buy alerts are right when the stock then beats it, exit alerts when it lags.`),
+      ...gs.filter(g => g.tier === "act").map(row),
+      h("details", { class: "fyi" }, h("summary", null, `FYI kinds · ${gs.filter(g => g.tier !== "act").length}`), ...gs.filter(g => g.tier !== "act").map(row)),
+      h("div", { class: "note" }, A.proposals.length
+        ? (A.review_due ? "Review due: " : `Preview of the ${dLong(A.review)} review: `) + A.proposals.map(x => `${RULE[x.rule] || x.rule} ${x.kind} ${x.move} (${sgn(x.edge_3m)} in its direction, ${x.n} alerts)`).join("; ") + ". Proposals only; you decide."
+        : `Review on ${dLong(A.review)}: a kind with ${A.min_alerts}+ alerts scored at 3 months that misses the S&P by ${A.bar_pts}+ points in its direction is proposed for a move between Act and FYI. Nothing moves by itself.`)));
+  }
   v.append(h("p", { class: "note", style: { "text-align": "center", "margin-top": "18px" } }, "Percentages and counts only. Returns in each stock's own currency, before FX and fees."));
 }
 
@@ -713,12 +739,24 @@ function playSound(which) {
   try { const a = new Audio(SOUND[which] || SOUND.chime); a.volume = 0.9; a.play().catch(() => {}); } catch (e) {}
 }
 function playAlert(list) { playSound((list || []).some(a => a.kind === "warn") && !(list || []).some(a => a.kind === "buy") ? "warn" : "chime"); }
+// Act or FYI (V3.2): the engine writes each alert's tier; alerts from before it are tiered by the same mapping
+// (engine/alerts.py tier()).
+const ACT_RULES = new Set(["action", "trim", "holding_flag", "plan", "market_level", "news"]);
+function tierOf(a) {
+  if (a.tier) return a.tier;
+  if (a.rule === "market_level") return a.kind === "info" ? "fyi" : "act";
+  if (a.rule === "signal") return a.kind === "warn" ? "act" : "fyi";
+  return ACT_RULES.has(a.rule) ? "act" : "fyi";
+}
+// new = Act alerts above the last one you saw. The V3.2 marker starts at the newest alert, so the badge starts at zero.
+const SEEN = "aatrox-alerts-seen-v32";
 function unreadCount() {
   const list = (state.data && state.data.alerts) || [];
-  const seen = store.get("aatrox-alerts-seen");
-  if (!seen) return Math.min(list.length, 99);
+  if (!list.length) return 0;
+  const seen = store.get(SEEN);
+  if (!seen) { store.set(SEEN, list[0].id); return 0; }
   const i = list.findIndex(a => a.id === seen);
-  return i < 0 ? list.length : i;
+  return (i < 0 ? list : list.slice(0, i)).filter(a => tierOf(a) === "act").length;
 }
 const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const fromB64u = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - s.length % 4) % 4)), c => c.charCodeAt(0));
@@ -752,6 +790,8 @@ async function pushConfig() {
 function viewAlerts(v, d) {
   const list = d.alerts || [];
   const unread = unreadCount();
+  const top = h("div");                 // the alerts come first; notification and sound settings below them
+  v.append(top);
   const nc = h("div", { class: "card" });
   v.append(h("div", { class: "h2" }, "Notifications"), nc);
   (async () => {
@@ -760,7 +800,7 @@ function viewAlerts(v, d) {
     if (st === "denied") { nc.append(h("div", { class: "sub" }, "Notifications are blocked for Aatrox. Allow them in Android Settings → Apps → Aatrox → Notifications, then come back.")); return; }
     const dot = h("i", { class: st === "on" ? "bg-buy" : "bg-hold" }), label = h("span", null, st === "on" ? "On for this phone" : "Off");
     nc.append(h("div", { class: "nstate" }, dot, label),
-      h("div", { class: "note" }, "Alerts are checked after every weekday close and on Friday nights. Busy days arrive as one summary."));
+      h("div", { class: "note" }, "Alerts are checked after every weekday close and on Friday nights. Only alerts to act on reach your phone, at most one notification per run."));
     const out = h("div");
     const btn = h("button", { class: "btn primary", type: "button" }, st === "on" ? "Show set-up code again" : "Turn on notifications");
     btn.addEventListener("click", async () => {
@@ -798,20 +838,34 @@ function viewAlerts(v, d) {
     h("div", { class: "note" }, "Android picks the sound for app notifications, not the app. To hear the chime on your lock screen: download it, then Settings → Apps → Aatrox → Notifications → tap the alerts category → Sound → choose “Aatrox chime”. If it isn't listed, move the file into your phone's Notifications folder with the Files app first. Menus vary a little by phone."));
   v.append(h("div", { class: "h2" }, "Sound"), sc);
 
-  v.append(h("div", { class: "h2" }, list.length ? `Alerts · ${unread ? unread + " new" : "all read"}` : "Alerts"));
-  const L = h("div", { class: "list" });
-  if (!list.length) L.append(h("div", { class: "empty" }, "No alerts yet. The first ones arrive after tonight's close."));
-  let day = null;
-  list.slice(0, 120).forEach((a, i) => {
-    if (a.date !== day) { day = a.date; L.append(h("div", { class: "aday" }, dLong(day))); }
+  const act = list.filter(a => tierOf(a) === "act"), fyi = list.filter(a => tierOf(a) !== "act");
+  const alertRow = (a, isNew) => {
     const inScores = d.scores.some(r => r.ticker === a.ticker);
-    L.append(h("button", { class: "row alert" + (i < unread ? " unread" : ""), onclick: () => {
+    return h("button", { class: "row alert" + (isNew ? " unread" : ""), "data-tier": tierOf(a), onclick: () => {
       if (inScores) openStock(a.ticker); else { const hh = d.holdings.find(x => x.ticker === a.ticker); if (hh) openHolding(hh); } } },
       h("div", { class: "l1" }, a.ticker === "MARKET" ? null : logo(a.ticker), h("i", { class: "kdot bg-" + (a.kind === "buy" ? "buy" : a.kind === "warn" ? "sell" : "hold") }), h("span", { class: "atitle" }, a.title)),
-      h("div", { class: "note" }, a.body)));
-  });
-  v.append(L);
-  if (list.length) store.set("aatrox-alerts-seen", list[0].id);
+      h("div", { class: "note" }, a.body));
+  };
+  const byDay = (L, items, isNew) => {
+    let day = null;
+    items.forEach((a, i) => {
+      if (a.date !== day) { day = a.date; L.append(h("div", { class: "aday" }, dLong(day))); }
+      L.append(alertRow(a, isNew(i)));
+    });
+  };
+  top.append(h("div", { class: "h2" }, act.length ? `To act · ${unread ? unread + " new" : "all read"}` : "To act"));
+  const L = h("div", { class: "list", id: "alerts-act" });
+  if (!act.length) L.append(h("div", { class: "empty" }, list.length ? "Nothing to act on." : "No alerts yet. The first ones arrive after tonight's close."));
+  byDay(L, act.slice(0, 60), i => i < unread);
+  top.append(L);
+  if (fyi.length) {
+    const F = h("details", { class: "fyi", id: "alerts-fyi" }, h("summary", null, `FYI · ${fyi.length} for context, never pushed`));
+    const FL = h("div", { class: "list" });
+    byDay(FL, fyi.slice(0, 120), () => false);
+    F.append(FL);
+    top.append(F);
+  }
+  if (list.length) store.set(SEEN, list[0].id);
   const badge = $("#alert-badge"); if (badge) badge.classList.add("hidden");
 }
 
