@@ -74,7 +74,7 @@ const ACT_ORDER = ["sell", "trim", "add", "hold"];
 const ACT_LABEL = { sell: "Sell / avoid", trim: "Trim", add: "Add / buy", hold: "Hold / wait" };
 const ACT_BAR = { sell: "sell", trim: "trim", add: "buy", hold: "hold" };
 const kindOf = r => { const a = actionOf(r.ticker); return a ? a.kind : ({ buy: "hold", watch: "hold", hold: "hold", trim: "trim", sell: "sell" })[GROUP[r.signal]] || "hold"; };
-const pill = (signal) => h("span", { class: "pill g-" + (GROUP[signal] || "hold") }, SIG_LABEL(signal));
+const pill = (signal) => h("span", { class: "pill g-" + (GROUP[signal] || "hold"), "data-input": "level" }, SIG_LABEL(signal));
 const SCAN_GROUP = { "SELL WARNING": "sell", "ONE FLAG": "trim", "CLEAR": "buy", "NO DATA": "hold", "WATCHLIST": "watch" };
 const SCAN_LABEL = { "SELL WARNING": "Sell warning", "ONE FLAG": "One flag", "CLEAR": "Clear", "NO DATA": "No data", "WATCHLIST": "On watchlist" };
 
@@ -261,8 +261,8 @@ function viewSignals(v, d) {
   const due = Object.values((d.trims && d.trims.plans) || {}).filter(r => r.plan && (r.plan.stage_now === 1 || r.plan.stage_now === 2 || r.plan.stop_hit));
   if (due.length) v.append(h("div", { class: "card trimdue" }, h("div", { class: "sub" }, "Trims due"),
     ...due.map(r => h("button", { class: "trow", type: "button", onclick: () => openStock(r.ticker) }, logo(r.ticker),
-      h("b", null, r.ticker), h("span", null, r.plan.stop_hit ? "Core third: sell warning" : `Stage ${r.plan.stage_now}: sell ⅓`),
-      h("span", { class: "pill g-" + VB[r.valuation] }, r.valuation)))));
+      h("b", null, r.ticker), h("span", says(r.plan.stop_hit ? "Sell" : "Trim", r.ticker), r.plan.stop_hit ? "Core third: sell warning" : `Stage ${r.plan.stage_now}: sell ⅓`),
+      h("span", { class: "pill g-" + VB[r.valuation], ...inp("valuation") }, r.valuation)))));
   v.append(counts, chips);
 
   const list = themed.filter(r => !state.sigGroup || kindOf(r) === state.sigGroup)
@@ -357,7 +357,7 @@ function viewSwing(v, d) {
   for (const r of rows.slice().sort((a, b) => SETUP_ORDER.indexOf(a.setup) - SETUP_ORDER.indexOf(b.setup) || (a.dist_support_pct ?? 999) - (b.dist_support_pct ?? 999))) {
     L.append(h("button", { class: "row", onclick: () => openStock(r.ticker) },
       h("div", { class: "l1" }, logo(r.ticker), h("span", { class: "tk" }, r.ticker), newsFlag(r.ticker), h("span", { class: "nm" }, r.name),
-        h("span", { class: "pill " + (r.swing === "ENTER" ? "g-buy" : r.swing === "READY" ? "g-watch" : "g-hold") }, swingLabel(r.swing))),
+        swingPill(r)),
       h("div", { class: "l2" }, h("span", null, h("b", null, setupLabel(r.setup))),
         r.support != null ? h("span", null, "support ", h("b", null, money(r.support, r.ccy)), r.support_touches ? ` ×${r.support_touches}` : "") : null,
         r.rr != null ? h("span", null, "R:R ", h("b", null, num(r.rr, 1))) : null),
@@ -438,7 +438,7 @@ function viewHoldings(v, d) {
     for (const r of list.slice(0, 150)) {
       L.append(h("button", { class: "row", onclick: () => r.scan === "WATCHLIST" ? openStock(r.ticker) : openHolding(r) },
         h("div", { class: "l1" }, logo(r.ticker), h("span", { class: "tk" }, r.ticker), h("span", { class: "nm" }, r.name || ""),
-          h("span", { class: "pill g-" + SCAN_GROUP[r.scan] }, SCAN_LABEL[r.scan])),
+          h("span", { class: "pill g-" + SCAN_GROUP[r.scan], ...inp("scan") }, SCAN_LABEL[r.scan])),
         h("div", { class: "l2" }, actChip(r.ticker), gateChip(r.ticker), r.sector ? h("span", null, r.sector) : null, r.first_buy ? h("span", null, "since " + dShort(r.first_buy) + " " + r.first_buy.slice(0, 4)) : null,
           r.vs_cost_pct != null ? h("span", { class: r.vs_cost_pct >= 0 ? "up" : "down" }, pct(r.vs_cost_pct) + " vs cost") : r.cost_note ? h("span", null, "spin-off, no cost") : null,
           r.scan === "WATCHLIST" ? h("span", null, r.checks.replace("full scorer: ", "")) : null,
@@ -460,6 +460,17 @@ function logo(t, big) {
 }
 
 // ---------- Pie cleanup ----------
+// a pie cleanup step as an Instruction mark: removals and sells say Sell, trim to target says Trim, keep says Hold;
+// the review steps are questions, not instructions
+const CLEANUP_SAYS = { removed: "Sell", sell: "Sell", sell_score: "Sell", write_off: "Sell", trim: "Trim", review_keep: "Hold" };
+const CLEANUP_WHY = { removed: "the pie sells it at its next rebalance, nothing for you to do",
+  trim: "lower its target weight in the pie; its own price isn't at a trim stage" };
+function cleanupPill(c, t) {
+  const [label, col] = ACT[c.action] || [c.label, "hold"], instr = CLEANUP_SAYS[c.action];
+  if (!instr) return h("span", { class: "pill g-" + col, ...inp("pie-review") }, label);
+  const why = agrees(instr, t) ? null : CLEANUP_WHY[c.action] || `today's Action is ${actionOf(t).action}: ${actionOf(t).reason}`;
+  return h("span", null, h("span", { class: "pill g-" + col, ...says(instr, t, why) }, label), why ? h("span", { class: "mwhy" }, " · " + why) : null);
+}
 const ACT = { removed: ["Removed: sells at next rebalance", "trim"], sell: ["Sell: red flags", "sell"], sell_score: ["Sell: scorecard wouldn't buy", "sell"], yield_trap: ["Review: yield trap?", "trim"],
   write_off: ["Write off: delisted", "hold"], review: ["Review: couldn't score", "trim"], trim: ["Trim to target", "watch"],
   review_keep: ["Keep: scorecard would buy", "buy"], small: ["Top up or remove", "hold"] };
@@ -471,7 +482,7 @@ function pieCleanup(pie) {
   const n = todo.filter(r => done[key(r)]).length;
   const verdict = { close: ["Close this pie", "sell"], prune: ["Prune", "trim"], keep: ["Keep", "buy"] }[pie.verdict] || ["", "hold"];
   const sum = h("div", { class: "card pie-sum" },
-    h("div", { class: "pie-top" }, h("b", null, pie.name), h("span", { class: "pill g-" + verdict[1] }, verdict[0])),
+    h("div", { class: "pie-top" }, h("b", null, pie.name), h("span", { class: "pill g-" + verdict[1], ...inp("pie") }, verdict[0])),
     h("div", { class: "kpis" },
       kpi("Pie return", pie.return_pct == null ? "n/a" : pct(pie.return_pct), pie.source || ""),
       kpi("Median slice", pie.median_return_pct == null ? "n/a" : pct(pie.median_return_pct), `${pie.up} up · ${pie.down} down of ${pie.slices}`),
@@ -484,7 +495,7 @@ function pieCleanup(pie) {
   for (const a of ["removed", "sell", "sell_score", "yield_trap", "write_off", "review", "trim", "review_keep", "small"]) {
     const items = todo.filter(r => r.action === a);
     if (!items.length) continue;
-    const box = h("div", { class: "card ck" }, h("div", { class: "ckh" }, h("span", { class: "pill g-" + ACT[a][1] }, ACT[a][0]), h("span", { class: "faint" }, `${items.length}`)));
+    const box = h("div", { class: "card ck" }, h("div", { class: "ckh" }, h("span", { class: "pill g-" + ACT[a][1], ...inp("pie-cleanup-group") }, ACT[a][0]), h("span", { class: "faint" }, `${items.length}`)));
     for (const r of items) {
       const k = key(r);
       const cb = h("input", { type: "checkbox", "aria-label": `Done: ${r.label} ${r.ticker}` }); cb.checked = !!done[k];
@@ -614,6 +625,7 @@ function takeaways(j, p) {
 }
 function viewProof(v, d) {
   const j = d.journal, p = d.proof;
+  v.append(selfTestCard(d));
   if (!j && !p) { v.append(h("div", { class: "card sub" }, "The trade journal and signal scorecard arrive with the next weekly run.")); return; }
   if (j) {
     const tk = takeaways(j, p);
@@ -741,8 +753,10 @@ function playSound(which) {
 function playAlert(list) { playSound((list || []).some(a => a.kind === "warn") && !(list || []).some(a => a.kind === "buy") ? "warn" : "chime"); }
 // Act or FYI (V3.2): the engine writes each alert's tier; alerts from before it are tiered by the same mapping
 // (engine/alerts.py tier()).
-const ACT_RULES = new Set(["action", "trim", "holding_flag", "plan", "market_level", "news"]);
+const ACT_RULES = new Set(["action", "trim", "holding_flag", "plan", "market_level", "news", "selftest"]);
 function tierOf(a) {
+  // Self-test due (V3.3) leaves To act once you've taken that month's test
+  if (a.rule === "selftest") return selfTestDone(String(a.date).slice(0, 7)) ? "fyi" : "act";
   if (a.tier) return a.tier;
   if (a.rule === "market_level") return a.kind === "info" ? "fyi" : "act";
   if (a.rule === "signal") return a.kind === "warn" ? "act" : "fyi";
@@ -842,8 +856,9 @@ function viewAlerts(v, d) {
   const alertRow = (a, isNew) => {
     const inScores = d.scores.some(r => r.ticker === a.ticker);
     return h("button", { class: "row alert" + (isNew ? " unread" : ""), "data-tier": tierOf(a), onclick: () => {
+      if (a.rule === "selftest") return openSelfTest(d);
       if (inScores) openStock(a.ticker); else { const hh = d.holdings.find(x => x.ticker === a.ticker); if (hh) openHolding(hh); } } },
-      h("div", { class: "l1" }, a.ticker === "MARKET" ? null : logo(a.ticker), h("i", { class: "kdot bg-" + (a.kind === "buy" ? "buy" : a.kind === "warn" ? "sell" : "hold") }), h("span", { class: "atitle" }, a.title)),
+      h("div", { class: "l1" }, a.ticker === "MARKET" || a.ticker === "SELFTEST" ? null : logo(a.ticker), h("i", { class: "kdot bg-" + (a.kind === "buy" ? "buy" : a.kind === "warn" ? "sell" : "hold") }), h("span", { class: "atitle" }, a.title)),
       h("div", { class: "note" }, a.body));
   };
   const byDay = (L, items, isNew) => {
@@ -935,7 +950,7 @@ function inline(text) {
 let sheetOpen = false;
 function openSheet(build) {
   const sh = $("#sheet"), sc = $("#scrim");
-  sh.textContent = ""; sh.append(h("div", { class: "grab" })); build(sh);
+  sh.textContent = ""; sh.append(h("div", { class: "grab" })); build(sh); markLearnable(sh);
   sh.classList.remove("hidden"); sc.classList.remove("hidden"); sh.scrollTop = 0;
   requestAnimationFrame(() => { sh.classList.add("open"); sc.classList.add("open"); });
   if (!sheetOpen) history.pushState({ sheet: 1 }, "");
@@ -943,13 +958,105 @@ function openSheet(build) {
 }
 function closeSheet(fromPop) {
   if (!sheetOpen) return;
-  sheetOpen = false;
+  sheetOpen = false; closeExplainer();
   const sh = $("#sheet"), sc = $("#scrim");
   sh.classList.remove("open"); sc.classList.remove("open");
   setTimeout(() => { if (!sheetOpen) { sh.classList.add("hidden"); sc.classList.add("hidden"); } }, 320);
   if (!fromPop) history.back();
 }
 window.addEventListener("popstate", () => closeSheet(true));
+
+// ---------- Self-test (V3.3) ----------
+// the month by the latest close the data was scored on, as the alerts run judges month starts
+const dataMonth = d => String((d.actions && d.actions.as_of) || new Date().toISOString()).slice(0, 7);
+function selfTestCard(d) {
+  const month = dataMonth(d), hist = selfTestHistory(), last = hist[hist.length - 1], done = selfTestDone(month);
+  return h("button", { class: "card stcard", id: "selftest-open", type: "button", onclick: () => openSelfTest(d) },
+    h("div", { class: "stc-l" }, h("b", null, "Self-test"), h("span", { class: "sub" }, done ? `Done this month · ${last.score}/${last.of}` : "Due this month · 5 questions, untimed")),
+    h("span", { class: "pill " + (done ? "g-hold" : "g-watch"), ...inp("selftest") }, done ? "Done" : "Take it"));
+}
+function openSelfTest(d) {
+  const month = dataMonth(d);
+  openSheet(sh => {
+    sh.append(h("div", { class: "sh-head" }, h("div", null, h("h2", null, "Self-test"), h("div", { class: "nm" }, "Read the app like an investor: five questions from today's data"))));
+    const body = h("div", { id: "st-body" }); sh.append(body);
+    const intro = () => {
+      body.textContent = "";
+      const hist = selfTestHistory().slice().reverse(), trips = selfTestTrips();
+      body.append(h("div", { class: "card" }, h("div", { class: "mnote" }, `One question each: predict an Action, the reason a stock isn't a buy, what would make it one, the best swing setup of three, and one fundamental. Untimed. ${SELFTEST_PASS} of 5 passes. An explanation follows every answer.`),
+        h("button", { class: "btn primary", id: "st-start", type: "button", onclick: start }, "Start")));
+      if (hist.length) body.append(...section("Your results", h("div", { class: "card" }, ...hist.slice(0, 12).map(r =>
+        h("div", { class: "st-hist" }, h("span", null, r.date), h("b", { class: r.score >= SELFTEST_PASS ? "up" : "down" }, `${r.score}/${r.of}`), h("span", { class: "faint" }, `${Math.round(r.secs / 60)} min`))))));
+      if (trips.length) body.append(...section("Screens that trip you up", h("div", { class: "card" }, ...trips.map(([sc, n]) => h("div", { class: "st-hist" }, h("span", null, sc), h("b", null, `${n} miss${n === 1 ? "" : "es"}`))))));
+    };
+    const start = () => {
+      const qs = buildSelfTest(state.data), t0 = Date.now(), misses = [];
+      state.selfTest = qs;
+      let i = 0, score = 0;
+      const show = () => {
+        body.textContent = "";
+        if (i >= qs.length) {
+          const rec = { month, date: new Date().toISOString().slice(0, 10), score, of: qs.length, secs: Math.round((Date.now() - t0) / 1000), misses };
+          saveSelfTest(rec);
+          body.append(h("div", { class: "card", id: "st-done" }, h("div", { class: "st-score " + (score >= SELFTEST_PASS ? "up" : "down") }, `${score}/${qs.length}`),
+            h("div", { class: "mnote" }, score >= SELFTEST_PASS ? "Pass. You read the app the way it's meant to be read." : `Under ${SELFTEST_PASS}: worth a look at the screens below, then try again next month.`),
+            misses.length ? h("div", { class: "sub" }, "Missed: " + misses.map(m => m.screen).join(" · ")) : null,
+            h("button", { class: "btn", type: "button", onclick: intro }, "See your results")));
+          render(false);
+          return;
+        }
+        const q = qs[i];
+        const card = h("div", { class: "card st-q", "data-kind": q.kind }, h("div", { class: "faint" }, `Question ${i + 1} of ${qs.length}`), h("div", { class: "st-prompt" }, q.prompt),
+          h("dl", { class: "st-facts" }, ...q.facts.flatMap(([k, v]) => [h("dt", null, k), h("dd", null, v)])));
+        const opts = h("div", { class: "st-opts" });
+        for (const o of q.options) opts.append(h("button", { class: "btn st-opt", type: "button", onclick: ev => answer(o, ev.currentTarget) }, o));
+        card.append(opts); body.append(card);
+        function answer(o, btn) {
+          if (card.classList.contains("answered")) return;
+          card.classList.add("answered");
+          const right = o === q.answer;
+          if (right) score++; else misses.push({ kind: q.kind, ticker: q.ticker, screen: SELFTEST_SCREEN[q.kind] });
+          for (const b of opts.children) b.classList.add(b.textContent === q.answer ? "right" : b === btn ? "wrong" : "dim");
+          card.append(h("div", { class: "st-why " + (right ? "up" : "down") }, (right ? "Right. " : `The answer: ${q.answer}. `)), h("div", { class: "mnote" }, q.explain),
+            h("button", { class: "btn primary", id: "st-next", type: "button", onclick: () => { i++; show(); } }, i + 1 < qs.length ? "Next" : "Finish"));
+        }
+      };
+      show();
+    };
+    intro();
+  });
+}
+
+// ---------- Explainers (V3.3) ----------
+// every number's label on a sheet opens a card from learn.js on top of the sheet; the sheet keeps its place
+const LEARN_LABELS = "dl.kv dt, .kpi > span:first-child, .sbar > span:first-child";
+function labelValue(el) {
+  if (el.tagName === "DT") return (el.nextElementSibling || {}).textContent || "";
+  return (el.parentElement.querySelector("b") || {}).textContent || "";
+}
+function markLearnable(root) {
+  for (const el of root.querySelectorAll(LEARN_LABELS)) if (LEARN[learnKey(el.textContent)]) { el.classList.add("learn"); el.setAttribute("role", "button"); el.tabIndex = 0; }
+}
+function openExplainer(label, value) {
+  const e = explain(label, value);
+  if (!e) return;
+  closeExplainer();
+  const card = h("div", { id: "learn", role: "dialog", "aria-modal": "true", "aria-label": e.title },
+    h("div", { class: "learn-card" },
+      h("div", { class: "learn-top" }, h("b", null, e.title), h("button", { class: "learn-x", type: "button", "aria-label": "Close", onclick: closeExplainer }, "×")),
+      e.value ? h("div", { class: "learn-val" }, "This stock: ", h("b", null, e.value)) : null,
+      e.means ? h("div", { class: "learn-means" }, e.means) : null,
+      h("p", null, e.what), h("p", { class: "learn-good" }, h("b", null, "What good looks like: "), e.good)));
+  card.addEventListener("click", ev => { if (ev.target === card) closeExplainer(); });
+  document.body.append(card);
+}
+function closeExplainer() { const c = document.getElementById("learn"); if (c) c.remove(); }
+document.addEventListener("click", ev => {
+  const el = ev.target.closest && ev.target.closest("#sheet .learn");
+  if (el) { ev.stopPropagation(); openExplainer(el.textContent.trim(), labelValue(el).trim()); }
+}, true);
+document.addEventListener("keydown", ev => { if (ev.key === "Escape") closeExplainer();
+  if (ev.key === "Enter" && ev.target.classList && ev.target.classList.contains("learn")) openExplainer(ev.target.textContent.trim(), labelValue(ev.target).trim()); });
 
 function section(title, ...kids) { return [h("div", { class: "h2" }, title), ...kids]; }
 function kv(pairs) {
@@ -1032,7 +1139,7 @@ function openStock(ticker) {
       ["Gross margin", r.gross_margin == null ? null : num(r.gross_margin) + "%"], ["Need", r.need]].concat(r.kind === "fee" ? [["Type", "Fee-based financial: real free cash flow, scored like any company (no Altman Z)"]] : [])))));
     sh.append(...growthSection("watchlist", r.ticker), ...researchSection("watchlist", r.ticker));
     if (w) sh.append(...section("Swing setup", kv([
-      ["Verdict", swingLabel(w.swing)], ["Setup", setupLabel(w.setup)], ["Trend", w.trend],
+      ["Verdict", swingPill(w)], ["Setup", setupLabel(w.setup)], ["Trend", w.trend],
       ["Support", w.support == null ? null : `${money(w.support, w.ccy)}${w.support_touches ? " · " + w.support_touches + " touches" : ""}`],
       ["Buy zone up to", w.buy_zone_top == null ? null : money(w.buy_zone_top, w.ccy)],
       ["Stop (month-end close)", w.stop == null ? null : `${money(w.stop, w.ccy)} (−${num(w.risk_pct)}%)`],
@@ -1045,24 +1152,31 @@ function openStock(ticker) {
     sh.append(h("a", { class: "btn", href: saUrl(r), target: "_blank", rel: "noopener" }, "Open on stockanalysis.com ↗"));
   });
 }
+// "Would the scorecard buy it today? Yes" is an Instruction mark (Add); when the Action isn't Add it says why
+function reviewAnswer(q, t) {
+  if (q.verdict !== "buy") return h("b", null, "No");
+  const a = actionOf(t);
+  const why = agrees("Add", t) ? null : /buy line/.test(a.reason) ? "at or under sticker, but Add waits for the 0.5x buy line" : `today's Action is ${a.action}: ${a.reason}`;
+  return h("span", null, h("b", says("Add", t, why), "Yes"), why ? h("span", { class: "mwhy" }, " · " + why) : null);
+}
 function openHolding(r) {
   openSheet(sh => {
     sh.append(h("div", { class: "sh-head" }, logo(r.ticker, true),
       h("div", null, h("h2", null, r.ticker), h("div", { class: "nm" }, [r.name, r.sector].filter(Boolean).join(" · "))),
-      actionOf(r.ticker) ? actChip(r.ticker) : h("span", { class: "pill g-" + SCAN_GROUP[r.scan] }, SCAN_LABEL[r.scan])));
+      actionOf(r.ticker) ? actChip(r.ticker) : h("span", { class: "pill g-" + SCAN_GROUP[r.scan], ...inp("scan") }, SCAN_LABEL[r.scan])));
     if (actionOf(r.ticker)) sh.append(h("div", { class: "why sh-why" }, actionOf(r.ticker).reason), h("div", { class: "sh-price" }, priceLine(r.ticker)));
     // why it's in the pie cleanup, if it is
     for (const p of (state.data.cleanup && state.data.cleanup.pies) || []) {
       const c = p.rows.find(x => x.ticker === r.ticker && x.action !== "keep");
       if (c) sh.append(...section("Pie cleanup · " + p.name.replace(/\s*-\s*custom$/i, ""), h("div", { class: "card" },
-        h("span", { class: "pill g-" + (ACT[c.action] || ["", "hold"])[1] }, (ACT[c.action] || [c.label])[0]),
+        cleanupPill(c, r.ticker),
         h("div", { class: "mnote", style: { "margin-top": "8px" } }, c.why),
         h("div", { class: "faint" }, `${pct(c.return_pct, 0)} since bought · ${Number(c.share_pct).toFixed(1)}% of the pie`))));
     }
     sh.append(...newsSection(r.ticker));
     const q = state.data.reviews && state.data.reviews.scores ? state.data.reviews.scores[r.ticker] : null;
     if (q && !q.error) sh.append(...section("Would the scorecard buy it today?", h("div", { class: "card" },
-      h("div", { class: "sh-q" }, pill(q.signal), h("b", null, q.verdict === "buy" ? "Yes" : "No")),
+      h("div", { class: "sh-q" }, pill(q.signal), reviewAnswer(q, r.ticker)),
       h("div", { class: "kpis" },
         kpi("Quality", `${q.quality}/40`, "25+ needed to buy"),
         kpi("Price ÷ sticker", q.price_to_sticker == null ? "n/a" : q.price_to_sticker + "×", "1.0 or less to buy"),
@@ -1100,8 +1214,16 @@ function actionOf(t) { const a = state.data && state.data.actions; return a && a
 function actChip(t) {
   const a = actionOf(t);
   // Wait (a stock you don't own) is an outlined grey chip; Hold (one you do) is filled
-  return a ? h("span", { class: "act act-" + (a.action === "Wait" ? "wait" : a.kind), "data-action": a.action }, a.action.toUpperCase()) : null;
+  return a ? h("span", { class: "act act-" + (a.action === "Wait" ? "wait" : a.kind), "data-action": a.action, ...says(a.action, t) }, a.action.toUpperCase()) : null;
 }
+// Instruction marks (V3.3): anything that tells you what to do with a stock carries data-says (in Action words) and
+// data-ticker, and the UX check holds it to the stock's Action. One that disagrees must say why on itself (data-why,
+// shown). Coloured pills that only describe an input carry data-input instead.
+const FAMILY = { Buy: "buy", Add: "buy", Hold: "keep", Wait: "keep", Trim: "trim", Sell: "sell", Avoid: "sell" };
+const AGREES = { buy: ["buy"], keep: ["keep"], trim: ["trim", "sell"], sell: ["sell"] };
+function says(instr, t, why) { return { "data-says": instr, "data-ticker": t, "data-why": why || null }; }
+function agrees(instr, t) { const a = actionOf(t); return !a || (AGREES[FAMILY[instr]] || []).includes(FAMILY[a.action]); }
+const inp = kind => ({ "data-input": kind });
 // Price level as four $ (V3.1): fill and colour both grow with the distance from fair value
 const mixHex = (a, b, t) => { const p = x => [1, 3, 5].map(i => parseInt(x.slice(i, i + 2), 16)), A = p(a), B = p(b);
   return "rgb(" + A.map((v, i) => Math.round(v + (B[i] - v) * t)).join(",") + ")"; };
@@ -1138,7 +1260,7 @@ function gateOf(t) { const g = state.data && state.data.gate; return g && g.stoc
 function gateChip(t) {
   const g = gateOf(t);
   if (!g || g.gate_open !== false) return null;
-  return h("span", { class: "pill " + (g.exempt ? "g-watch" : g.soft ? "g-soft" : "g-sell") }, g.exempt ? "Gate closed · exempt" : g.soft ? "Gate soft-closed" : "Gate closed");
+  return h("span", { class: "pill " + (g.exempt ? "g-watch" : g.soft ? "g-soft" : "g-sell"), ...inp("gate") }, g.exempt ? "Gate closed · exempt" : g.soft ? "Gate soft-closed" : "Gate closed");
 }
 function gaugeBar(g) {
   const p = g.parts || {}, w = (g.gate_open ? [40 * (p.depth || 0), 40 * (p.exhaust || 0), 20 * (p.trigger ? 1 : 0)] : [0, 0, 0]);
@@ -1152,8 +1274,8 @@ function gateSection(t, r) {
     h("div", { class: "note" }, "New listings have no 200-day average. Buying one is a thesis call, not a dip buy.")));
   const ccy = r && r.ccy, p = g.parts || {};
   const C = G.correction || {};
-  const head = g.gate_open ? h("span", { class: "pill g-buy" }, "Gate open") : g.exempt ? h("span", { class: "pill g-watch" }, "Gate closed · correction exemption")
-    : g.soft ? h("span", { class: "pill g-soft" }, "Gate soft-closed") : h("span", { class: "pill g-sell" }, "Gate closed");
+  const head = g.gate_open ? h("span", { class: "pill g-buy", ...inp("gate") }, "Gate open") : g.exempt ? h("span", { class: "pill g-watch", ...inp("gate") }, "Gate closed · correction exemption")
+    : g.soft ? h("span", { class: "pill g-soft", ...inp("gate") }, "Gate soft-closed") : h("span", { class: "pill g-sell", ...inp("gate") }, "Gate closed");
   const card = h("div", { class: "card" },
     h("div", { class: "sh-q" }, head, h("span", { class: "sub" }, g.gate_since ? `since ${dLong(g.gate_since)}` : "")),
     h("div", { class: "mnote" }, g.gate_open ? "50-day average is above a rising 200-day, so own-pick and dip buys are allowed (quality 25+ still applies)."
@@ -1189,10 +1311,10 @@ function trimSection(t) {
     ["3", "Keep ⅓ as core", "sold only on a sell warning, not on price"]];
   const track = h("div", { class: "stages" }, ...steps.map(([n, what, when]) => {
     const k = Number(n), st = pl.stage_done >= k ? "done" : pl.stage_now === k ? "now" : "next";
-    return h("div", { class: "stage " + st }, h("i", null, st === "done" ? "✓" : n), h("b", null, `Stage ${n} · ${what}`), h("span", null, st === "done" ? "Done" : st === "now" ? "Due now" : when));
+    return h("div", { class: "stage " + st }, h("i", null, st === "done" ? "✓" : n), h("b", null, `Stage ${n} · ${what}`), h("span", st === "now" ? says("Trim", t) : null, st === "done" ? "Done" : st === "now" ? "Due now" : when));
   }));
   return section("Trim plan", h("div", { class: "card" },
-    h("div", { class: "sh-q" }, h("span", { class: "pill g-" + (VB[v.valuation] || "hold") }, v.valuation || "No valuation"), h("span", { class: "sub" }, pl.start ? `Plan since ${dLong(pl.start)} · ${pl.sold_pct}% sold` : "No plan running")),
+    h("div", { class: "sh-q" }, h("span", { class: "pill g-" + (VB[v.valuation] || "hold"), ...inp("valuation") }, v.valuation || "No valuation"), h("span", { class: "sub" }, pl.start ? `Plan since ${dLong(pl.start)} · ${pl.sold_pct}% sold` : "No plan running")),
     h("div", { class: "mnote" }, pl.action), track,
     v.note ? h("div", { class: "note" }, v.note + ".") : null,
     h("div", { class: "note" }, "Judged against this stock's own 5-year P/E (the mean of trailing and forward) and its PEG, not the sticker price. Stages are read from your Trading 212 sells since the plan started; each is a third of the position at the start. Backtested 2024–26 on the watchlist: the plan beat holding in 14 of 19 trimmed stocks. % of position only.")));
@@ -1245,7 +1367,7 @@ function growthSection(group, t) {
   if (!u) return [];
   const [, sub] = CUR(u.ccy), one = CUR(u.ccy)[0] ? CUR(u.ccy)[0] + "1" : "unit";
   const card = h("div", { class: "card" },
-    h("div", { class: "sh-q" }, h("span", { class: "pill g-" + (GV[u.verdict] || "hold") }, u.verdict),
+    h("div", { class: "sh-q" }, h("span", { class: "pill g-" + (GV[u.verdict] || "hold"), ...inp("growth") }, u.verdict),
       u.latest && u.latest.om != null ? h("span", { class: "sub" }, `Operating margin ${pct(u.latest.om)} in ${u.latest.q}`) : null),
     h("div", { class: "mnote", style: { "margin-top": "8px" } }, u.why || ""));
   const tf = u.total_fit, gf = u.gross_fit;
@@ -1301,6 +1423,11 @@ function researchLibrary(d) {
     });
     return c;
   })];
+}
+function swingPill(r) {
+  const cls = "pill " + (r.swing === "ENTER" ? "g-buy" : r.swing === "READY" ? "g-watch" : "g-hold");
+  const held = (actionOf(r.ticker) || {}).held;
+  return h("span", { class: cls, ...(r.swing === "ENTER" ? says(held ? "Add" : "Buy", r.ticker) : inp("swing")) }, swingLabel(r.swing));
 }
 function swingLabel(v) { return { "NO TRADE": "No trade", "ENTER": "Enter", "READY": "Ready", "COUNTER-TREND": "Counter-trend (test)" }[v] || v; }
 function kpi(label, value, sub) { return h("div", { class: "kpi" }, h("span", null, label), h("b", null, value), sub ? h("span", null, sub) : null); }
