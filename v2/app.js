@@ -1082,7 +1082,9 @@ function openStock(ticker) {
     if (actionOf(r.ticker)) sh.append(h("div", { class: "why sh-why" }, actionOf(r.ticker).reason), h("div", { class: "sh-price" }, priceLine(r.ticker)));
     const chartHost = h("div", { class: "pc" }, h("div", { class: "skel", style: { height: "300px" } }));
     sh.append(chartHost);
-    loadSeries(r.ticker).then(rows => {
+    // a stock just added to the watchlist has no price file until the next Daily prices run (no sparkline either)
+    if (d.sparks && !d.sparks[r.ticker]) { chartHost.textContent = ""; chartHost.append(h("div", { class: "note" }, "No price history yet: the chart arrives with the next daily prices run.")); }
+    else loadSeries(r.ticker).then(rows => {
       if (!chartHost.isConnected) return;
       PriceChart(chartHost, { rows, ccy: r.ccy, money, levels: {
         support: w ? w.support : null, buyZoneTop: w ? w.buy_zone_top : null, stop: w ? w.stop : null, target: w ? w.target : null,
