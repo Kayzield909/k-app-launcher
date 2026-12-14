@@ -137,6 +137,7 @@ nav#tabs button[aria-selected=true] svg { stroke: var(--gold); transform: transl
 /* Action chip (V3.1): filled caps, the one verb on a row */
 .act { display: inline-flex; align-items: center; padding: 3px 8px; border-radius: 6px; font-size: .68rem; font-weight: 800; letter-spacing: .1em; color: var(--bg); white-space: nowrap; }
 .act-add { background: var(--buy); } .act-hold { background: var(--hold); } .act-wait { background: none; color: var(--hold); box-shadow: inset 0 0 0 1.5px var(--hold); } .act-trim { background: var(--trim); } .act-sell { background: var(--sell); }
+.act-trim.soft { background: none; color: var(--trim); border: 1.5px dashed var(--trim); padding: 1.5px 6.5px; }
 .why { margin-top: 6px; font-size: .78rem; color: var(--muted); }
 .sh-why { margin: 8px 0 4px; font-size: .86rem; }
 .pmark { position: relative; display: inline-block; font-weight: 800; letter-spacing: .06em; color: #3d3430; font-variant-numeric: tabular-nums; }

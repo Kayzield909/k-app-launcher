@@ -1215,8 +1215,12 @@ function finQuality(r) {
 function actionOf(t) { const a = state.data && state.data.actions; return a && a.stocks ? a.stocks[t] || null : null; }
 function actChip(t) {
   const a = actionOf(t);
-  // Wait (a stock you don't own) is an outlined grey chip; Hold (one you do) is filled
-  return a ? h("span", { class: "act act-" + (a.action === "Wait" ? "wait" : a.kind), "data-action": a.action, ...says(a.action, t) }, a.action.toUpperCase()) : null;
+  // Wait (a stock you don't own) is an outlined grey chip; Hold (one you do) is filled. A soft Trim (V3.4, a pie
+  // rebalance, not a sell signal) is outlined amber and reads SOFT TRIM, so it never looks like a hard Trim
+  if (!a) return null;
+  if (a.soft) return h("span", { class: "act act-trim soft", "data-action": a.action, "data-soft": "1", title: "Soft trim: lower its pie target weight, not a sell signal",
+    "aria-label": "Soft trim: a pie rebalance, not a sell signal", ...says(a.action, t) }, "SOFT TRIM");
+  return h("span", { class: "act act-" + (a.action === "Wait" ? "wait" : a.kind), "data-action": a.action, ...says(a.action, t) }, a.action.toUpperCase());
 }
 // Instruction marks (V3.3): anything that tells you what to do with a stock carries data-says (in Action words) and
 // data-ticker, and the UX check holds it to the stock's Action. One that disagrees must say why on itself (data-why,
